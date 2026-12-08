@@ -1,31 +1,35 @@
-name: Build StudyForce APK from ZIP
+name: Build StudyForce v3.0.9 Signed APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main ]
   workflow_dispatch:
-
-permissions:
-  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Extract ZIP automatically
+      - name: Prepare Project Files
         run: |
-          ZIP_FILE=$(ls -1 *.zip 2>/dev/null | head -n 1)
-          if [ -z "$ZIP_FILE" ]; then
-            echo "No ZIP file found!"
+          ZIP_FILE=$(ls -1 *.zip 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$ZIP_FILE" ]; then
+            echo "Extracting $ZIP_FILE..."
+            rm -rf sf_build
+            mkdir -p sf_build
+            unzip -q "$ZIP_FILE" -d sf_build
+            SETTINGS_PATH=$(find sf_build -maxdepth 3 \( -name "settings.gradle.kts" -o -name "settings.gradle" \) | head -n 1)
+          else
+            SETTINGS_PATH=$(find . -maxdepth 3 \( -name "settings.gradle.kts" -o -name "settings.gradle" \) | head -n 1)
+          fi
+          if [ -z "$SETTINGS_PATH" ]; then
+            echo "Error: settings.gradle.kts not found! Upload StudyForce_v3.0.9_English_Signed.zip to repo root."
             exit 1
           fi
-          echo "Found ZIP: $ZIP_FILE"
-          mkdir -p sf_build
-          unzip -o "$ZIP_FILE" -d sf_build
+          PROJ_DIR=$(dirname "$SETTINGS_PATH")
+          echo "Using Gradle project directory: $PROJ_DIR"
+          echo "PROJECT_DIR=$PROJ_DIR" >> $GITHUB_ENV
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -33,30 +37,20 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Gradle 8.7
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
+          gradle-version: '8.9'
 
-      - name: Build Debug APK
-        working-directory: sf_build
-        run: gradle assembleDebug --no-daemon
+      - name: Build Signed Release APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle assembleRelease --stacktrace
 
-      - name: Build Release APK (Unsigned)
-        working-directory: sf_build
-        run: gradle assembleRelease --no-daemon
-
-      - name: Prepare APK files
-        run: |
-          mkdir -p out_apk
-          cp sf_build/app/build/outputs/apk/debug/*.apk out_apk/StudyForce-v2.0-Install.apk
-          cp sf_build/app/build/outputs/apk/release/*.apk out_apk/StudyForce-v2.0-Release-Unsigned.apk
-
-      - name: Publish Direct APK to Releases
-        uses: softprops/action-gh-release@v2
+      - name: Upload StudyForce Signed APK
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: v2.0-${{ github.run_number }}
-          name: Study Force v2.0 (Build ${{ github.run_number }})
-          files: |
-            out_apk/StudyForce-v2.0-Install.apk
-            out_apk/StudyForce-v2.0-Release-Unsigned.apk
+          name: StudyForce-v3.0.9-Signed-APK
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/app-release.apk
